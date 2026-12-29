@@ -1,5 +1,12 @@
-"""Run: python test_main.py"""
-from main import crop_boxes, requested_event
+"""Run: python test_main.py (loads the model)"""
+from pathlib import Path
+
+import cv2
+import numpy as np
+import open_clip
+
+import main
+from main import frame_scores, requested_event, view_boxes
 
 CASES = {
     "Show a pedestrian walking left across the foreground after the bus and bicycle are gone.":
@@ -15,8 +22,41 @@ CASES = {
 for text, expected in CASES.items():
     assert requested_event(text) == expected, (text, requested_event(text))
 
-assert crop_boxes(1080, 1920, "center") == [(0, 420, 1080)]
-assert crop_boxes(1080, 1920, "cover") == [(0, 0, 1080), (0, 420, 1080), (0, 840, 1080)]
-assert crop_boxes(1920, 1080, "cover")[-1] == (840, 0, 1080)
-assert len(crop_boxes(500, 500, "cover")) == 1
-print("ok")
+assert view_boxes(1080, 1920, "center") == [(0, 420, 1080, False)]
+assert view_boxes(1080, 1920, "cover") == [(0, 0, 1080, False), (0, 420, 1080, False), (0, 840, 1080, False)]
+assert view_boxes(1920, 1080, "cover")[-1] == (840, 0, 1080, False)
+assert len(view_boxes(500, 500, "cover")) == 1
+
+# Anything up to 270 px tall and 80 px wide must sit whole inside at least one tile.
+tiles = [b for b in view_boxes(1080, 1920, "detail") if b[3]]
+assert len(tiles) == 12
+for y in range(0, 1080 - 269, 45):
+    for x in range(0, 1920 - 79, 20):
+        assert any(t <= y and l <= x and y + 270 <= t + s and x + 80 <= l + s for t, l, s, _ in tiles), (y, x)
+
+# One odd tile (frame 0) must not beat a frame where the scene and the detail agree (frame 1).
+scores = frame_scores(np.array([0.1, 0.4, 0.3, 0.3]), np.array([0, 0, 1, 1]), np.array([False, True, False, True]), 2)
+assert scores.argmax() == 1
+
+
+def q11_margin(name, weights, crops):
+    """Score of the frame now returned (V4 27.5 s, correct) minus the frame checkpoint 1 returned (wrong)."""
+    model, tokenizer = main.load_model(name, weights), open_clip.get_tokenizer(name)
+    fixtures = Path(__file__).parent / "dev" / "fixtures"
+    frames = [cv2.imread(str(fixtures / f))[:, :, ::-1].copy() for f in ("V4_27.5s.jpg", "V1_58.5s.jpg")]
+    text = "Find a person in a black jacket, green shoes and a high bun bending over a bag on the floor."
+    boxes = view_boxes(1080, 1920, crops)
+    size = main.input_size(model)
+    vectors = main.embed_images(model, [main.cut(f, *b[:3], size) for f in frames for b in boxes])
+    similarity = vectors @ main.embed_text(model, tokenizer, requested_event(text))
+    owner, is_tile = np.repeat([0, 1], len(boxes)), np.array([b[3] for b in boxes] * 2)
+    right, wrong = frame_scores(similarity, owner, is_tile, 2)
+    return right - wrong
+
+
+if __name__ == "__main__":
+    before = q11_margin("ViT-B-32-quickgelu", "openai", "cover")
+    after = q11_margin(main.MODEL, main.WEIGHTS, "detail")
+    print(f"Q11 margin: checkpoint 1 {before:+.3f}, now {after:+.3f}")
+    assert before < 0 < after
+    print("ok")

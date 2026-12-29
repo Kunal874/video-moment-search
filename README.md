@@ -4,7 +4,7 @@ Ask a question in plain English and get the video ID and timestamp of the best m
 
 ## Run
 
-Python 3.11. The first run downloads the CLIP weights (about 600 MB). A GPU is used if present.
+Python 3.11. The first run downloads the model (about 1.5 GB). An NVIDIA GPU is strongly recommended.
 
 ```
 pip install -r requirements.txt
@@ -13,88 +13,98 @@ python main.py search --index index --queries queries.json --out answers.json
 ```
 
 `index` and `search` are separate processes. `search` reads only the saved index and never opens the videos.
+Without a GPU, add `--crops cover` to `index`. It is about 2.7 times faster on CPU but less accurate (26 of 35 instead of 30).
 
 ## How it works
 
 1. **Sample** 2 frames per second. Times are measured from the start of the supplied MP4.
-2. **Crop** each frame into overlapping squares that cover all of it (three for 16:9).
-3. **Embed** each crop with CLIP, normalise, and save as float16.
+2. **Cut** each frame into square views: full-height squares that cover the whole frame (3 for 16:9), plus half-size tiles (4 x 3) so small things take up more pixels.
+3. **Embed** each view with SigLIP 2. If a view has barely changed since it was last embedded, reuse that vector.
 4. **Clean the question**: remove the command ("Find...") and any before/after clause, leaving the event requested.
-5. **Rank** every crop by cosine similarity and return the frame that owns the best one.
+5. **Score** each frame as the average of its best full-height view and its best tile. Return the top frame.
 
-**`score`** is the cosine similarity between the cleaned question and the best crop. It is for ranking only: it is not a probability, and scores from different questions are not comparable. Every query returns `FOUND`; rejection is not implemented yet.
+**`score`** is that average cosine similarity. It is for ranking only: it is not a probability, and scores from different questions are not comparable. Every query returns `FOUND`; rejection is not implemented yet.
 
-## Results
+## Results at checkpoint 2
 
-`answers.json` holds the submitted answers and `contact_sheet.jpg` shows the frames. All five were checked by eye.
+| | Checkpoint 1 | Checkpoint 2 |
+|---|---|---|
+| Official questions correct | 9 of 13 | **11 of 13** |
+| Development questions correct | 21 of 35 | **30 of 35** |
+| Correct among the top five moments, official questions | 42 of 65 | **51 of 65** |
+| Model | OpenCLIP `ViT-B-32-quickgelu` / `openai` | OpenCLIP `ViT-B-16-SigLIP2-256` / `webli` |
+| Views per frame / vectors stored | 3 / 1,440 | 15 / 5,108 |
+| Index size | 1.4 MB | 7.7 MB |
+| Indexing time, 480 frames | 10 s | 19 s |
+| Warm query latency (median) | 5 to 20 ms | 19 ms |
+
+Measured on an RTX 4060 Laptop GPU with four one-minute videos. Timings are single runs and exclude model loading; starting either command took about 35 s here, mostly library imports and model loading. On a CPU (i7-14700HX), a 5-second clip took 22 s to index and a query took 91 ms.
 
 ![Best frame per query](contact_sheet.jpg)
 
-| | |
+**Before and after:** [`results/before_after.jpg`](results/before_after.jpg) shows the top five moments for every question from both versions, with correct ones in green. The raw data is in `results/`.
+
+**Regressions:** no question that checkpoint 1 answered correctly became wrong, and none has fewer correct moments in its top five. The cost is in time, storage and CPU use.
+
+## Investigating a miss: Q11
+
+*"Find a person in a black jacket, green shoes and a high bun bending over a bag on the floor."*
+Checkpoint 1 returned the wrong video. The best correct frame ranked 128th of 480.
+
+**Explanation:** the person is about 100 pixels wide. Shrinking a 1080-pixel square to 224 leaves about 21 pixels, less than one of CLIP's 32-pixel patches.
+
+**Prediction:** written and committed before any code changed, in [`results/PREDICTION.md`](results/PREDICTION.md).
+
+| Predicted from smaller tiles | What happened |
 |---|---|
-| Model / weights | OpenCLIP `ViT-B-32-quickgelu` / `openai` (`timm/vit_base_patch32_clip_224.openai`) |
-| Device | NVIDIA RTX 4060 Laptop GPU |
-| Frames processed | 240 (720 vectors) from 2 minutes of 1080p video |
-| Index size | 727 KB |
-| Indexing time | 2.9 s on GPU, 13.8 s on CPU (excludes model loading) |
-| Warm query latency (median) | 5.4 ms on GPU, 19.4 ms on CPU |
+| Q11 fixed | **Wrong.** Still missed with tiles alone |
+| Q12 improves | **Wrong.** Still missed with tiles alone |
+| Q13 still misses (needs motion) | Right |
+| Q10 still misses (needs position) | Right |
 
-Timings are from single runs. An earlier GPU indexing run took 4.9 s.
+Object size was not the main limit; the model was. Each change on its own, using the current code:
 
-## Experiments
+| Hits of 35 | Full-height views only | With tiles |
+|---|---|---|
+| CLIP ViT-B/32 | 22 | 21 |
+| SigLIP 2 ViT-B/16 | 26 | **30** |
 
-Five questions are too few to compare designs, so I added 12 more and labelled the correct time ranges by viewing the footage, before running any variant on them. A hit means the returned frame falls inside a labelled range.
+Tiles only helped once the model could recognise what was in them. Q11 is now first, but only just: 0.102 against 0.097 for the best frame of the wrong video. `test_main.py` checks this case and fails if the old settings are used.
 
-| Frame view | Question text | fps | Hits (of 17) |
-|---|---|---|---|
-| Centre crop (plain CLIP) | full question | 2 | 11 |
-| Centre crop | requested event | 2 | 13 |
-| Covering crops | full question | 2 | 13 |
-| Covering crops | requested event | 1 | 14 |
-| **Covering crops** | **requested event** | **2** | **14** |
-| Covering crops | requested event | 4 | 14 |
+## Other experiments
 
-- **Crops:** CLIP's default centre crop discards 44% of a 16:9 frame. Covering crops cost three times the vectors.
-- **Sampling rate:** accuracy was the same at 1, 2 and 4 fps, so this set does not prove 2 fps is needed. I chose it so that an event lasting half a second still gets a frame. It took 2.9 s to index against 2.4 s at 1 fps.
-- **Caution:** these are small differences on two videos, with labels made by the AI agent that helped build the system.
+| Variant | Hits of 35 | Kept? |
+|---|---|---|
+| Frame score = maximum over all views, not the average | 29 against 30 | No |
+| DFN CLIP ViT-B/16, best variant | 28 | No |
+| Extra weight for tiles that change over time | 31 against 30 | No, too small a gain to justify |
+| 7 x 3 tiles instead of 4 x 3 | 31 | No, 60% more views and about 50% more indexing time for one more hit |
+| Reusing vectors of unchanged views | 30 with and without | Yes, 29% fewer vectors and 25% less time |
+| OpenCV area resize instead of antialiased bicubic | 28 | No |
+| Full question instead of the requested event only | 28 | No |
 
-Reproduce a row with `--crops center`, `--fps N` or `--raw-text`, then:
+The first three were compared offline on cached vectors with 7 x 3 tiles; the rest are full runs.
+
+**Caution:** differences of one or two hits are within noise. The labels were made by the AI agent that helped build the system, by viewing the footage, and variants were chosen on this same set, so expect lower accuracy on new videos. `main.py` never reads the labels.
+
+## Known limits
+
+- **Motion:** Q13 (getting up from a chair) returns the person already standing. Each frame is embedded alone.
+- **Position:** Q10 (left of the entire block of chairs) returns the right person beside the wrong part of the chairs.
+- **Order:** a before/after clause is removed, not enforced. "Before" used for position is also cut.
+- Timestamps assume a constant frame rate, which holds for all four supplied clips.
+
+## Reproduce
 
 ```
+python test_main.py
 python main.py search --index index --queries dev/queries.json --out dev_answers.json
 python dev/evaluate.py dev_answers.json
 ```
 
-The labels are used only by `dev/evaluate.py`. `main.py` never reads them.
-
-## A surprising result: Q05
-
-"Show a pedestrian walking left across the foreground **after the bus and bicycle are gone**" first returned the bus, at V2 21.0 s.
-
-**Explanation:** CLIP matches the things a sentence mentions and largely ignores absence and order, so "bus ... gone" pulls it towards buses.
-
-**Test:** I kept the frames fixed and changed only the text.
-
-| Text | Best frame |
-|---|---|
-| Full question | 21.0 s, the bus |
-| "a pedestrian walking left across the foreground" | 56.0 s, the pedestrian |
-| "an empty road with no bus" | 18.5 s, the bus |
-
-Removing the clause fixed it, and the third row shows the same effect without any before/after wording.
-
-## Known limits
-
-- The before/after clause is removed, not enforced. If the event happens both before and after, either may be returned.
-- "Before" used for position ("standing before a counter") is also cut.
-- Three added questions still miss: D01 (person mid-room), D02 (person at the doors) and D04 (bus entering). CLIP finds the right objects but not their position or direction. Next test: do smaller crops fix D01 and D02?
-- Timestamps assume a constant frame rate, which holds for both supplied clips.
-
-## Files
-
-`main.py` (index and search), `test_main.py` (checks), `dev/` (labels, scoring, contact sheet), `AGENT_LOG.md`, `CHANGELOG.md`
+Variants use `--model`, `--weights`, `--crops`, `--fps`, `--still` and `--raw-text`. Checkpoint 1 is commit `06ee556`.
 
 ## Credits
 
-Footage: MEVA dataset, Kitware Inc. and IARPA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [mevadata.org](https://mevadata.org/). Clips were trimmed and transcoded by AI2SEE. No endorsement is implied. The videos are not included here.
-Model: [CLIP](https://proceedings.mlr.press/v139/radford21a/radford21a.pdf) (Radford et al., 2021) through [OpenCLIP](https://github.com/mlfoundations/open_clip).
+Footage: MEVA dataset, Kitware Inc. and IARPA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [mevadata.org](https://mevadata.org/). Clips were trimmed and transcoded by AI2SEE. No endorsement is implied. The videos are not included here; still frames appear in the sheets and in `dev/fixtures/`.
+Models: [SigLIP 2](https://arxiv.org/abs/2502.14786) and [CLIP](https://proceedings.mlr.press/v139/radford21a/radford21a.pdf) through [OpenCLIP](https://github.com/mlfoundations/open_clip).
