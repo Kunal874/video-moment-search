@@ -52,9 +52,10 @@ def split_order(text):
     event = COMMAND.sub("", LEADING_ORDER.sub("", text))
     match = match or ORDER.search(event)
     event = ORDER.sub("", event).strip(" .?!,")
-    if not match or len(event.split()) < 2:
+    other = match[2].strip(" .?!,") if match else ""
+    if not other or len(event.split()) < 2:
         return event, None, None
-    return event, "after" if match[1].lower() in ("after", "once") else "before", match[2].strip(" .?!,")
+    return event, "after" if match[1].lower() in ("after", "once") else "before", other
 
 
 def requested_event(text):

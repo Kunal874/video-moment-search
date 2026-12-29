@@ -29,6 +29,7 @@ ORDER = {
     "After bending down over a bag, show the customer upright.": ("the customer upright", "after", "bending down over a bag"),
     "Find a person walking once the van has left": ("a person walking", "after", "the van has left"),
     "Find a red car.": ("a red car", None, None),
+    "Show a red car before ?": ("a red car", None, None),
 }
 for text, expected in ORDER.items():
     assert split_order(text) == expected, (text, split_order(text))

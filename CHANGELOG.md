@@ -1,5 +1,11 @@
 # Changelog
 
+## Checkpoint 4: event order and repeated search
+- "Before" and "after" clauses are enforced: the other event is located and frames on the wrong side are dropped.
+- The verifier checks four moments, not three, and the strongest yes is returned instead of the first.
+- Those four checks run as one batch.
+- Added order, moment and benchmark tools, and tests of the order logic.
+
 ## Checkpoint 3: saying no match
 - Added a verifier (Qwen3.5-2B, or 0.8B without a large GPU) that checks the best three moments. Queries with none accepted return `NOT_FOUND`.
 - The index now stores 1280-pixel frames: rebuild any older index.

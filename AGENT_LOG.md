@@ -18,3 +18,10 @@ Tool: Claude Code.
 - **Check:** tested whether a threshold on the search score could work. It could not (AUC 0.53), so two small vision-language models were compared as verifiers.
 - **Decision:** use Qwen3.5-2B with one cut-off, committed before the held-out run. The 0.8B model later scored higher on the held-out set, but switching then would have meant tuning on it.
 - **Reported, not hidden:** Q12 became a regression. Its label was checked against the footage and left unchanged.
+
+## Checkpoint 4
+- **Instruction:** run checkpoint 3 unchanged on all 24 questions, commit order questions and a prediction, enforce before and after, then make one measured speed-up.
+- **Check:** profiled one query, then timed separate and batched verification in alternation, because the laptop GPU slows down when hot.
+- **Decision:** batch the checks (23% faster in 72 of 72 pairs). Smaller images were faster still but lost right moments, so they were rejected.
+- **Agent assumptions proved wrong:** that a batch of four would cost about as much as one check, that batching would leave every answer unchanged (five moved, and Q22 became wrong), and that rounding at the final step explained it (it explained little). `REPORT.md` lists all suggestions with their evidence.
+- **Prediction outcome:** Q21 was expected to stay wrong and was fixed, by returning the strongest yes and not by order.
