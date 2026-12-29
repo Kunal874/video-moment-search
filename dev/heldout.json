@@ -1,0 +1,106 @@
+[
+  {
+    "id": "H01",
+    "text": "Find a green tractor parked on the grass."
+  },
+  {
+    "id": "H02",
+    "text": "Show a person carrying a ladder down the hallway."
+  },
+  {
+    "id": "H03",
+    "text": "Find a white bus parked inside the gym."
+  },
+  {
+    "id": "H04",
+    "text": "Show a person in an orange safety vest standing in the waiting room."
+  },
+  {
+    "id": "H05",
+    "text": "Find a horse near the parked cars."
+  },
+  {
+    "id": "H06",
+    "text": "Show a bunch of balloons in the gym."
+  },
+  {
+    "id": "H07",
+    "text": "Find a purple suitcase on the pink bench."
+  },
+  {
+    "id": "H08",
+    "text": "Show someone sweeping the hallway with a broom."
+  },
+  {
+    "id": "H09",
+    "text": "Find a blue bicycle locked to a lamp post."
+  },
+  {
+    "id": "H10",
+    "text": "Show a person lying on the gym floor."
+  },
+  {
+    "id": "H11",
+    "text": "Find a fire truck driving through the parking lot."
+  },
+  {
+    "id": "H12",
+    "text": "Show a vase of flowers on the snack table."
+  },
+  {
+    "id": "H13",
+    "text": "Find a person in a white lab coat."
+  },
+  {
+    "id": "H14",
+    "text": "Show a baby stroller beside the lockers."
+  },
+  {
+    "id": "P01",
+    "text": "Find the tall ticket machine against the wall of the waiting room."
+  },
+  {
+    "id": "P02",
+    "text": "Show rows of dark chairs set up on a gym floor."
+  },
+  {
+    "id": "P03",
+    "text": "Find a person wearing a red hat in a waiting room."
+  },
+  {
+    "id": "P04",
+    "text": "Show the red bleacher seats in a gym."
+  },
+  {
+    "id": "P05",
+    "text": "Find a row of grey lockers along a hallway."
+  },
+  {
+    "id": "P06",
+    "text": "Show a blue SUV parked near the grass."
+  },
+  {
+    "id": "P07",
+    "text": "Find a man in a black coat with a fur-trimmed hood walking through a waiting room."
+  },
+  {
+    "id": "P08",
+    "text": "Show the back of a white bus as it drives away to the right."
+  },
+  {
+    "id": "P09",
+    "text": "Find a person reading a newspaper in a waiting room."
+  },
+  {
+    "id": "P10",
+    "text": "Show a trash can in a hallway."
+  },
+  {
+    "id": "P11",
+    "text": "Find a stage at the side of a gym."
+  },
+  {
+    "id": "P12",
+    "text": "Show a cyclist passing behind a red SUV."
+  }
+]
