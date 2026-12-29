@@ -8,7 +8,7 @@ import open_clip
 import main
 from PIL import Image
 
-from main import frame_scores, requested_event, top_moments, view_boxes
+from main import DEPARTED, answer, frame_scores, requested_event, split_order, top_moments, view_boxes
 
 CASES = {
     "Show a pedestrian walking left across the foreground after the bus and bicycle are gone.":
@@ -23,6 +23,40 @@ CASES = {
 }
 for text, expected in CASES.items():
     assert requested_event(text) == expected, (text, requested_event(text))
+
+ORDER = {
+    "Show a cyclist before the bus arrives.": ("a cyclist", "before", "the bus arrives"),
+    "After bending down over a bag, show the customer upright.": ("the customer upright", "after", "bending down over a bag"),
+    "Find a person walking once the van has left": ("a person walking", "after", "the van has left"),
+    "Find a red car.": ("a red car", None, None),
+}
+for text, expected in ORDER.items():
+    assert split_order(text) == expected, (text, split_order(text))
+assert DEPARTED.sub("", "the van has left") == "the van" and not DEPARTED.search("the van arrives")
+
+
+class FakeIndex:
+    """A bus at 10 to 14 s and a person at 4 s and 20 s; the person at 4 s looks like the better match."""
+    frames = [["A", float(t)] for t in range(0, 30, 2)]
+
+    def score(self, text):
+        peaks = {10: .9, 12: .8, 14: .7} if "bus" in text else {4: .9, 20: .6}
+        return text, np.array([peaks.get(t, 0.1) for _, t in self.frames])
+
+    def images(self, views, i):
+        return [Image.new("RGB", (8, 8), (int(self.score(views)[1][i] * 100), 0, 0))]
+
+
+class FakeVerifier:
+    def margins(self, frames, text):
+        return [f[0].getpixel((0, 0))[0] / 10 - 5 for f in frames]
+
+
+for text, when in (("Show a person.", 4), ("Show a person before the bus arrives.", 4), ("Show a person after the bus has gone.", 20),
+                   ("After the bus arrives, show a person.", 20), ("Show the bus before a person appears.", None)):
+    for batch in (True, False):
+        found, _ = answer(FakeIndex(), FakeVerifier(), text, batch=batch)
+        assert (None if found is None else FakeIndex.frames[found][1]) == when, (text, found)
 
 assert view_boxes(1080, 1920, "center") == [(0, 420, 1080, False)]
 assert view_boxes(1080, 1920, "cover") == [(0, 0, 1080, False), (0, 420, 1080, False), (0, 840, 1080, False)]
@@ -74,7 +108,7 @@ if __name__ == "__main__":
     for text, present in (("a person bending over a bag on the floor", True),
                           ("a person wearing a bright yellow motorcycle helmet", False),
                           ("a person riding a horse", False)):
-        margin = verifier.margin(images, text)
+        margin = verifier.margins([images], text)[0]
         print(f"{name} {margin:+.2f} {text}")
         assert (margin >= main.ACCEPT) == present, text
     print("ok")

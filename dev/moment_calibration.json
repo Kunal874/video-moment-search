@@ -1,0 +1,42 @@
+[
+  {
+    "id": "M01",
+    "text": "Show a pedestrian to the right of the red SUV."
+  },
+  {
+    "id": "M02",
+    "text": "Show the back end of the white bus at the right edge of the view."
+  },
+  {
+    "id": "M03",
+    "text": "Find the man in the grey sweatshirt standing behind the snack table."
+  },
+  {
+    "id": "M04",
+    "text": "Show the man in the grey sweatshirt pointing with his arm stretched out."
+  },
+  {
+    "id": "M05",
+    "text": "Find the person in black standing at the drinks table next to the person in light blue."
+  },
+  {
+    "id": "M06",
+    "text": "Show the person in light blue standing on the gym floor to the left of the chairs."
+  },
+  {
+    "id": "M07",
+    "text": "Find a woman in a striped scarf walking down the hallway towards the snack table."
+  },
+  {
+    "id": "M08",
+    "text": "Show the person in black walking alone in the middle of the gym floor."
+  },
+  {
+    "id": "M09",
+    "text": "Find the pedestrian next to the lamp post on the driveway."
+  },
+  {
+    "id": "M10",
+    "text": "Show the customer holding a silver can beside the snack table."
+  }
+]

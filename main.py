@@ -25,7 +25,7 @@ MODEL, WEIGHTS = "ViT-B-16-SigLIP2-256", "webli"
 VIDEO_TYPES = {".mp4", ".mov", ".mkv", ".avi", ".webm"}
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 STORED_SIDE = 1280  # frames are kept in the index at this size for the verifier
-CHECKS, GAP = 3, 2.0  # moments shown to the verifier, and the least time between two of them in seconds
+CHECKS, GAP = 4, 2.0  # moments shown to the verifier, and the least time between two of them in seconds
 ACCEPT = -0.75  # verifier's yes-minus-no margin needed to accept a frame; chosen in results/CALIBRATION.md
 MODEL_LOCK = Lock()  # videos decode in parallel, but only one batch is on the GPU at a time
 
@@ -34,17 +34,32 @@ COMMAND = re.compile(
     r"(?:the\s+(?:moment|frame|time|part|scene|clip)\s+(?:when|where|of|in which|that shows)\s+)?",
     re.I,
 )
-ORDER = re.compile(r"[\s,]+\b(?:after|before|once|until)\b\s.*$", re.I)
-LEADING_ORDER = re.compile(r"^\s*(?:after|before|once)\b[^,]*,\s*", re.I)
+ORDER = re.compile(r"[\s,]+\b(after|before|once|until)\b\s+(.*)$", re.I)
+LEADING_ORDER = re.compile(r"^\s*(after|before|once)\b\s+([^,]*),\s*", re.I)
+# "after the bus has gone": look for the bus, and use the last time it is seen
+DEPARTED = re.compile(r"\s+(?:(?:has|have|had|is|are|was|were)\s+)?(?:all\s+)?"
+                      r"(?:gone|left|leaves?|departs?|departed|disappears?|disappeared"
+                      r"|(?:drives?|driven|drove|walks?|walked|rides?|ridden|rode|goes|moves?|moved)\s+(?:away|off|past|by))$", re.I)
+
+
+def split_order(text):
+    """Return (event asked for, "after" / "before" / None, the other event).
+
+    The image model has no notion of order or absence: given "after the bus is gone" it looks for a bus.
+    """
+    text = COMMAND.sub("", text)
+    match = LEADING_ORDER.search(text)
+    event = COMMAND.sub("", LEADING_ORDER.sub("", text))
+    match = match or ORDER.search(event)
+    event = ORDER.sub("", event).strip(" .?!,")
+    if not match or len(event.split()) < 2:
+        return event, None, None
+    return event, "after" if match[1].lower() in ("after", "once") else "before", match[2].strip(" .?!,")
 
 
 def requested_event(text):
-    """Keep the event being asked for; drop the command and any before/after clause.
-
-    These models have no notion of order or absence: "after the bus is gone" makes it look for a bus.
-    """
-    event = COMMAND.sub("", LEADING_ORDER.sub("", COMMAND.sub("", text)))
-    event = ORDER.sub("", event).strip(" .?!,")
+    """The event being asked for, without the command or any before/after clause."""
+    event = split_order(text)[0]
     return event if len(event.split()) > 1 else text
 
 
@@ -294,14 +309,18 @@ class Verifier:
         self.yes, self.no = first("Yes", "yes"), first("No", "no")
 
     @torch.inference_mode()
-    def margin(self, images, text):
-        """log P(yes) - log P(no) for the model's next word."""
-        content = [{"type": "image"} for _ in images] + [{"type": "text", "text": self.PROMPT.format(text)}]
+    def margins(self, frames, text):
+        """log P(yes) - log P(no) for the model's next word, for several frames (each a list of images) at once.
+
+        Frames must match in size, so that no padding is needed.
+        """
+        content = [{"type": "image"} for _ in frames[0]] + [{"type": "text", "text": self.PROMPT.format(text)}]
         prompt = self.processor.apply_chat_template(
             [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False, enable_thinking=False)
-        inputs = self.processor(text=[prompt], images=images, return_tensors="pt").to(DEVICE)
-        logits = self.model(**inputs, logits_to_keep=1).logits[0, -1].float()
-        return float(logits[self.yes].logsumexp(0) - logits[self.no].logsumexp(0))
+        inputs = self.processor(text=[prompt] * len(frames), images=[i for f in frames for i in f],
+                                return_tensors="pt").to(DEVICE)
+        logits = self.model(**inputs, logits_to_keep=1).logits[:, -1].float()
+        return (logits[:, self.yes].logsumexp(1) - logits[:, self.no].logsumexp(1)).tolist()
 
 
 def load_verifier(name):
@@ -309,6 +328,59 @@ def load_verifier(name):
         return Verifier(name)
     except (OSError, RuntimeError) as error:  # not downloadable, or out of memory
         print(f"WARNING: verifier {name} could not be loaded, so NOTHING WILL BE REJECTED: {error}", file=sys.stderr)
+
+
+def confirmed(index, verifier, accept, views, moments, text, batch=True):
+    """The moments the verifier accepts, as {frame: margin}. One batch per frame size, or one call per frame."""
+    images, groups = {i: index.images(views, i) for i in moments}, {}
+    for i in moments:
+        groups.setdefault(tuple(image.size for image in images[i]) if batch else i, []).append(i)
+    margins = {}
+    for group in groups.values():
+        margins.update(zip(group, verifier.margins([images[i] for i in group], text)))
+    return {i: m for i, m in margins.items() if m >= accept}
+
+
+def anchor_time(index, verifier, accept, text, video_id, batch=True):
+    """When the event named in a before/after clause happens in one video, or None if it is not confirmed.
+
+    The first confirmed sighting, except for "after X has gone", which needs the last.
+    """
+    departed = DEPARTED.search(text)
+    subject = DEPARTED.sub("", text)
+    if subject.split()[0].lower().endswith("ing"):
+        subject = f"a person {subject}"  # "after bending down" leaves out who did it
+    views, scores = index.score(subject)
+    inside = np.array([v == video_id for v, _ in index.frames])
+    moments = [i for i in top_moments(np.where(inside, scores, -np.inf), index.frames) if inside[i]]
+    seen = [index.frames[i][1] for i in confirmed(index, verifier, accept, views, moments, subject, batch)]
+    if seen:
+        return max(seen) if departed else min(seen)
+
+
+def answer(index, verifier, query, accept=ACCEPT, raw_text=False, use_order=True, batch=True):
+    """The frame that answers a query and every frame's score; the frame is None if nothing matches."""
+    text = query if raw_text else requested_event(query)
+    views, scores = index.score(text)
+    if not verifier:
+        return int(scores.argmax()), scores
+    _, relation, other = split_order(query)
+    allowed, anchored = scores.copy(), set()
+    shortlist = lambda: [i for i in top_moments(allowed, index.frames) if allowed[i] > -np.inf]
+    while use_order and relation:
+        # Only videos that reach the shortlist need their other event located.
+        new = {index.frames[i][0] for i in shortlist()} - anchored
+        if not new:
+            break
+        for video_id in new:
+            anchored.add(video_id)
+            when = anchor_time(index, verifier, accept, other, video_id, batch)
+            if when is not None:
+                wrong = [v == video_id and (t <= when if relation == "after" else t >= when) for v, t in index.frames]
+                allowed[wrong] = -np.inf
+    # The strongest yes, not the first: a weak yes often means the right thing in the wrong place.
+    accepted = confirmed(index, verifier, accept, views, shortlist(), text, batch)
+    return max(accepted, key=accepted.get, default=None), scores
 
 
 def search(args):
@@ -319,15 +391,11 @@ def search(args):
 
     index.score("warm up")
     if verifier:
-        verifier.margin([Image.new("RGB", (960, 540)), Image.new("RGB", (640, 640))], "warm up")
+        verifier.margins([[Image.new("RGB", (960, 540)), Image.new("RGB", (640, 640))]], "warm up")
     answers, latencies = [], []
     for query in queries:
         start = time.perf_counter()
-        text = query["text"] if args.raw_text else requested_event(query["text"])
-        views, scores = index.score(text)
-        # Stop at the first moment the verifier accepts, so most genuine matches need one check.
-        found = next((i for i in top_moments(scores, index.frames)
-                      if not verifier or verifier.margin(index.images(views, i), text) >= args.accept), None)
+        found, scores = answer(index, verifier, query["text"], args.accept, args.raw_text, not args.ignore_order, not args.one_at_a_time)
         latencies.append((time.perf_counter() - start) * 1000)
         if found is None:
             answers.append({"id": query["id"], "status": "NOT_FOUND"})
@@ -360,6 +428,8 @@ def main():
     p.add_argument("--queries", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--raw-text", action="store_true", help="embed the full question (ablation)")
+    p.add_argument("--ignore-order", action="store_true", help="do not enforce before/after (ablation)")
+    p.add_argument("--one-at-a-time", action="store_true", help="verify frames in separate calls (benchmark baseline)")
     p.add_argument("--verifier", help="vision-language model that confirms matches, or 'none' to never reject; "
                                       "default: Qwen3.5-2B on a GPU with 7 GB or more, otherwise Qwen3.5-0.8B")
     p.add_argument("--accept", type=float, default=ACCEPT, help="yes-minus-no margin needed to accept a frame")
