@@ -1,0 +1,14 @@
+# footage, packages, generated files
+data/
+extra filess/
+videos/
+*.mp4
+*.zip
+index/
+exp/
+.venv/
+__pycache__/
+# personal
+explanation/
+.remember/
+.env

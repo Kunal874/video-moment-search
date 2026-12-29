@@ -1,0 +1,70 @@
+[
+  {
+    "id": "Q01",
+    "text": "Find the indoor waiting area with several rows of benches."
+  },
+  {
+    "id": "Q02",
+    "text": "Show a large white bus passing through the foreground of a parking lot."
+  },
+  {
+    "id": "Q03",
+    "text": "Find someone riding a bicycle between parked cars."
+  },
+  {
+    "id": "Q04",
+    "text": "Find a person seated on a pink or red bench near a window."
+  },
+  {
+    "id": "Q05",
+    "text": "Show a pedestrian walking left across the foreground after the bus and bicycle are gone."
+  },
+  {
+    "id": "D01",
+    "text": "Find a person in a dark coat walking through the middle of the waiting room."
+  },
+  {
+    "id": "D02",
+    "text": "Show someone standing right in front of the glass double doors."
+  },
+  {
+    "id": "D03",
+    "text": "Find the white coach partly hidden behind a red SUV."
+  },
+  {
+    "id": "D04",
+    "text": "Show the front of a bus entering from the left side."
+  },
+  {
+    "id": "D05",
+    "text": "Find a cyclist riding past a lamp post."
+  },
+  {
+    "id": "D06",
+    "text": "Show a pedestrian walking alone across the parking lot."
+  },
+  {
+    "id": "D07",
+    "text": "Find an orange boom lift parked next to cars."
+  },
+  {
+    "id": "D08",
+    "text": "Show a person in a grey hoodie sitting with a handbag beside them."
+  },
+  {
+    "id": "D09",
+    "text": "After the bus leaves, show a person riding a bike."
+  },
+  {
+    "id": "D10",
+    "text": "Find a person walking on the pavement once the cyclist has left."
+  },
+  {
+    "id": "D11",
+    "text": "Find a bus before the cyclist appears."
+  },
+  {
+    "id": "D12",
+    "text": "Show people queuing at a service window."
+  }
+]
