@@ -6,7 +6,9 @@ import numpy as np
 import open_clip
 
 import main
-from main import frame_scores, requested_event, view_boxes
+from PIL import Image
+
+from main import frame_scores, requested_event, top_moments, view_boxes
 
 CASES = {
     "Show a pedestrian walking left across the foreground after the bus and bicycle are gone.":
@@ -38,6 +40,10 @@ for y in range(0, 1080 - 269, 45):
 scores = frame_scores(np.array([0.1, 0.4, 0.3, 0.3]), np.array([0, 0, 1, 1]), np.array([False, True, False, True]), 2)
 assert scores.argmax() == 1
 
+# The verifier should see different moments, not three neighbouring frames.
+frames = [["A", 0.0], ["A", 0.5], ["A", 2.0], ["B", 0.5]]
+assert top_moments(np.array([0.9, 0.8, 0.7, 0.6]), frames) == [0, 2, 3]
+
 
 def q11_margin(name, weights, crops):
     """Score of the frame now returned (V4 27.5 s, correct) minus the frame checkpoint 1 returned (wrong)."""
@@ -59,4 +65,16 @@ if __name__ == "__main__":
     after = q11_margin(main.MODEL, main.WEIGHTS, "detail")
     print(f"Q11 margin: checkpoint 1 {before:+.3f}, now {after:+.3f}")
     assert before < 0 < after
+
+    # Same frame, one true request and two with nothing to match: only the true one may be accepted.
+    name = main.default_verifier()
+    verifier = main.Verifier(name)
+    frame = Image.open(Path(__file__).parent / "dev" / "fixtures" / "V4_27.5s.jpg").convert("RGB")
+    images = [frame.resize((960, 536)), frame.crop((864, 268, 1400, 804)).resize((640, 640))]
+    for text, present in (("a person bending over a bag on the floor", True),
+                          ("a person wearing a bright yellow motorcycle helmet", False),
+                          ("a person riding a horse", False)):
+        margin = verifier.margin(images, text)
+        print(f"{name} {margin:+.2f} {text}")
+        assert (margin >= main.ACCEPT) == present, text
     print("ok")

@@ -1,10 +1,10 @@
 # Natural-language video search
 
-Ask a question in plain English and get the video ID and timestamp of the best matching frame.
+Ask a question in plain English and get the video ID and timestamp of a matching frame, or `NOT_FOUND` if nothing matches.
 
 ## Run
 
-Python 3.11. The first run downloads the model (about 1.5 GB). An NVIDIA GPU is strongly recommended.
+Python 3.11. The first run downloads the models (about 6 GB). An NVIDIA GPU with 8 GB is recommended.
 
 ```
 pip install -r requirements.txt
@@ -13,7 +13,7 @@ python main.py search --index index --queries queries.json --out answers.json
 ```
 
 `index` and `search` are separate processes. `search` reads only the saved index and never opens the videos.
-Without a GPU, add `--crops cover` to `index`. It is about 2.7 times faster on CPU but less accurate (26 of 35 instead of 30).
+With less than 7 GB of GPU memory, `search` switches to a smaller verifier. Without a GPU, a query took 14 to 21 s; add `--verifier none` to skip rejection. Also add `--crops cover` to `index`. It is about 2.7 times faster on CPU but less accurate (26 of 35 instead of 30).
 
 ## How it works
 
@@ -21,9 +21,31 @@ Without a GPU, add `--crops cover` to `index`. It is about 2.7 times faster on C
 2. **Cut** each frame into square views: full-height squares that cover the whole frame (3 for 16:9), plus half-size tiles (4 x 3) so small things take up more pixels.
 3. **Embed** each view with SigLIP 2. If a view has barely changed since it was last embedded, reuse that vector.
 4. **Clean the question**: remove the command ("Find...") and any before/after clause, leaving the event requested.
-5. **Score** each frame as the average of its best full-height view and its best tile. Return the top frame.
+5. **Score** each frame as the average of its best full-height view and its best tile.
+6. **Verify** the best three moments with a small vision-language model (Qwen3.5-2B), which is asked whether every detail matches. Return the first it accepts, or `NOT_FOUND`.
 
-**`score`** is that average cosine similarity. It is for ranking only: it is not a probability, and scores from different questions are not comparable. Every query returns `FOUND`; rejection is not implemented yet.
+**`score`** is that average cosine similarity. It is for ranking only: it is not a probability, and scores from different questions are not comparable. It does not decide rejection: the verifier does.
+
+## Results at checkpoint 3: rejecting requests with no match
+
+| | Checkpoint 2 | Checkpoint 3 |
+|---|---|---|
+| Official questions correct | 13 of 20 | **17 of 20** |
+| Held-out questions correct | 11 of 26 | **23 of 26** |
+| False matches rejected (official, held-out) | 0 of 4, 0 of 14 | **4 of 4, 12 of 14** |
+| Genuine matches lost (official, held-out) | 0, 0 | 0 of 16, 0 of 12 |
+| Index size | 7.7 MB | 79 MB |
+| Indexing time, 480 frames | 19 s | 20.5 s |
+| Warm query latency | 20 ms | median 0.5 to 1.1 s, max 2.1 s |
+| Peak GPU memory while searching | not measured | 5.4 GB |
+
+**Why not a score threshold?** On the calibration questions, the search score separated present from absent requests about as well as a coin flip (AUC 0.53). The verifier, as shipped, reaches 0.97.
+
+**One regression:** Q12 was right and is now about a second outside its labelled interval.
+
+The rule, how it was selected, the calibration and held-out split, and all 20 answers before and after are in [`results/CALIBRATION.md`](results/CALIBRATION.md). The cost is speed, memory and storage: frames are kept in the index as 1280-pixel JPEGs so that `search` never needs the videos.
+
+![Best frame per query](contact_sheet.jpg)
 
 ## Results at checkpoint 2
 
@@ -39,8 +61,6 @@ Without a GPU, add `--crops cover` to `index`. It is about 2.7 times faster on C
 | Warm query latency (median) | 5 to 20 ms | 19 ms |
 
 Measured on an RTX 4060 Laptop GPU with four one-minute videos. Timings are single runs and exclude model loading; starting either command took about 35 s here, mostly library imports and model loading. On a CPU (i7-14700HX), a 5-second clip took 22 s to index and a query took 91 ms.
-
-![Best frame per query](contact_sheet.jpg)
 
 **Before and after:** [`results/before_after.jpg`](results/before_after.jpg) shows the top five moments for every question from both versions, with correct ones in green. The raw data is in `results/`.
 
@@ -85,11 +105,14 @@ Tiles only helped once the model could recognise what was in them. Q11 is now fi
 
 The first three were compared offline on cached vectors with 7 x 3 tiles; the rest are full runs.
 
-**Caution:** differences of one or two hits are within noise. The labels were made by the AI agent that helped build the system, by viewing the footage, and variants were chosen on this same set, so expect lower accuracy on new videos. `main.py` never reads the labels.
+**Caution:** differences of one or two hits are within noise. The labels were made by the AI agent that helped build the system, by viewing the footage, and variants were chosen on this same set, so expect lower accuracy on new videos. `main.py` never reads the labels. The 35 questions here are Q01 to Q13 plus the 22 present calibration questions.
 
 ## Known limits
 
-- **Motion:** Q13 (getting up from a chair) returns the person already standing. Each frame is embedded alone.
+- **Motion:** Q13 (getting up from a chair) returns the person already standing. Each frame is judged alone.
+- **Right object, wrong setting:** the verifier accepted the car-park bus for "a white bus parked inside the gym".
+- **Order is not verified:** the verifier is asked only about the event, not the before/after clause.
+- If the verifier cannot be loaded, `search` prints a warning and rejects nothing.
 - **Position:** Q10 (left of the entire block of chairs) returns the right person beside the wrong part of the chairs.
 - **Order:** a before/after clause is removed, not enforced. "Before" used for position is also cut.
 - Timestamps assume a constant frame rate, which holds for all four supplied clips.
@@ -98,13 +121,15 @@ The first three were compared offline on cached vectors with 7 x 3 tiles; the re
 
 ```
 python test_main.py
-python main.py search --index index --queries dev/queries.json --out dev_answers.json
-python dev/evaluate.py dev_answers.json
+python main.py search --index index --queries dev/heldout.json --out heldout.json
+python dev/evaluate.py heldout.json results/checkpoint3_before.json results/checkpoint3_after.json
+python dev/calibrate.py --index index --queries dev/calibration.json --verifier Qwen/Qwen3.5-2B --out margins.json
 ```
 
-Variants use `--model`, `--weights`, `--crops`, `--fps`, `--still` and `--raw-text`. Checkpoint 1 is commit `06ee556`.
+Variants use `--model`, `--weights`, `--crops`, `--fps`, `--still`, `--raw-text`, `--verifier` and `--accept`. `--verifier none` gives checkpoint 2 behaviour. Earlier versions: checkpoint 1 is commit `06ee556`, checkpoint 2 is `3db0aba`.
 
 ## Credits
 
 Footage: MEVA dataset, Kitware Inc. and IARPA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [mevadata.org](https://mevadata.org/). Clips were trimmed and transcoded by AI2SEE. No endorsement is implied. The videos are not included here; still frames appear in the sheets and in `dev/fixtures/`.
-Models: [SigLIP 2](https://arxiv.org/abs/2502.14786) and [CLIP](https://proceedings.mlr.press/v139/radford21a/radford21a.pdf) through [OpenCLIP](https://github.com/mlfoundations/open_clip).
+Verifier: [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) (Apache 2.0) through Hugging Face Transformers.
+Search models: [SigLIP 2](https://arxiv.org/abs/2502.14786) and [CLIP](https://proceedings.mlr.press/v139/radford21a/radford21a.pdf) through [OpenCLIP](https://github.com/mlfoundations/open_clip).
