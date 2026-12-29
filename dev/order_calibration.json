@@ -1,0 +1,34 @@
+[
+  {
+    "id": "T01",
+    "text": "Show the customer with the black bag on their shoulder before bending down over it."
+  },
+  {
+    "id": "T02",
+    "text": "Show the person in the blue shirt sitting at the snack table before standing up."
+  },
+  {
+    "id": "T03",
+    "text": "After getting up from the chair, show the person in the blue shirt standing behind the snack table."
+  },
+  {
+    "id": "T04",
+    "text": "Show the person in light blue walking on the gym floor before reaching the drinks table."
+  },
+  {
+    "id": "T05",
+    "text": "Find the man in the grey sweatshirt standing beside the snack table before he walks away."
+  },
+  {
+    "id": "T06",
+    "text": "Show a cyclist before the bus arrives."
+  },
+  {
+    "id": "T07",
+    "text": "After the pedestrian has crossed, show someone riding a bicycle."
+  },
+  {
+    "id": "T08",
+    "text": "Find a person bending over a bag before the person in blue stands up from the chair."
+  }
+]

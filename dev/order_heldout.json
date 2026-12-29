@@ -1,0 +1,38 @@
+[
+  {
+    "id": "R01",
+    "text": "Show a pedestrian after the bus has gone."
+  },
+  {
+    "id": "R02",
+    "text": "Find the white bus before the pedestrian walks by."
+  },
+  {
+    "id": "R03",
+    "text": "Find the person in blue seated behind the snack table before the customer bends over the bag."
+  },
+  {
+    "id": "R04",
+    "text": "After the customer has bent over the bag, show the person in blue standing behind the snack table."
+  },
+  {
+    "id": "R05",
+    "text": "Show the person in black walking across the gym floor before standing next to the person in light blue."
+  },
+  {
+    "id": "R06",
+    "text": "Find someone reaching for the drinks in the gym before the person in black arrives at the table."
+  },
+  {
+    "id": "R07",
+    "text": "Show a white bus in the foreground after the cyclist has ridden past."
+  },
+  {
+    "id": "R08",
+    "text": "Show a pedestrian crossing the driveway before the white bus arrives."
+  },
+  {
+    "id": "R09",
+    "text": "Show the person in blue sitting on the chair after the customer bends over the bag."
+  }
+]
